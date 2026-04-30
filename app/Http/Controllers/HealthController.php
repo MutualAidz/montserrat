@@ -36,6 +36,7 @@ class HealthController extends Controller implements HasMiddleware
         $results->put('address_with_no_country', $this->check_address_with_no_country());
         $results->put('polygamy', $this->check_polygamy());
         $results->put('anonymous_balance_transactions', $this->check_anonymous_balance_transactions());
+        $results->put('reconciled_balance_transactions_missing_payments', $this->check_reconciled_balance_transactions_missing_payments());
 
         return view('health.index', compact('results'));   //
     }
@@ -237,6 +238,33 @@ class HealthController extends Controller implements HasMiddleware
             ->get();
 
         return $anonymous_balance_transactions;
+    }
+
+    /**
+     * Check for reconciled Stripe balance transactions that have no active associated payments.
+     */
+    public function check_reconciled_balance_transactions_missing_payments(): Collection
+    {
+        Gate::authorize('show-admin-menu');
+
+        $reconciled_balance_transactions_missing_payments = DB::table('stripe_balance_transaction')
+            ->leftJoin('Donations_payment', function ($join) {
+                $join->on('Donations_payment.stripe_balance_transaction_id', '=', 'stripe_balance_transaction.id')
+                    ->whereNull('Donations_payment.deleted_at');
+            })
+            ->whereNull('stripe_balance_transaction.deleted_at')
+            ->whereNotNull('stripe_balance_transaction.reconcile_date')
+            ->whereNull('Donations_payment.payment_id')
+            ->select(
+                'stripe_balance_transaction.balance_transaction_id',
+                'stripe_balance_transaction.charge_id',
+                'stripe_balance_transaction.description',
+                'stripe_balance_transaction.total_amount',
+                'stripe_balance_transaction.reconcile_date'
+            )
+            ->get();
+
+        return $reconciled_balance_transactions_missing_payments;
     }
 
     // SELECT contact_id_b FROM relationship WHERE deleted_at IS NULL AND relationship_type_id=2 GROUP BY contact_id_b HAVING COUNT(contact_id_b)>1;
